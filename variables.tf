@@ -77,9 +77,9 @@ variable "node_service_account" {
 ###############################################################################
 
 variable "ondemand_machine_type" {
-  description = "Compute Engine machine type for the on-demand node pool. GPU pools require N1 family; entry-level GPU = n1-standard-4."
+  description = "Compute Engine machine type for the spot node pool. e2-standard-2 (2 vCPU / 8 GB) is the entry-level CPU-only option."
   type        = string
-  default     = "n1-standard-4"
+  default     = "e2-standard-2"
 }
 
 variable "ondemand_min_count" {
@@ -100,18 +100,3 @@ variable "node_zones" {
   default     = ["us-central1-a", "us-central1-b"]
 }
 
-###############################################################################
-# GPU accelerator (T4 — entry-level)
-###############################################################################
-
-variable "gpu_type" {
-  description = "NVIDIA GPU accelerator type attached to each node. nvidia-tesla-t4 is the lowest-cost discrete GPU on GCP."
-  type        = string
-  default     = "nvidia-tesla-t4"
-}
-
-variable "gpu_count" {
-  description = "Number of GPU accelerators per node."
-  type        = number
-  default     = 1
-}
