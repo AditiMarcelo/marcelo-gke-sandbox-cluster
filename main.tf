@@ -1,8 +1,8 @@
 ###############################################################################
-# GKE prod-cluster — private cluster using the private-cluster submodule
+# GKE pre-environment cluster — private cluster using the private-cluster submodule
 #
-# This configuration manages the EXISTING prod-cluster. Run
-# `terraform apply` with the import blocks in import.tf to adopt the live
+# This configuration manages the EXISTING prod-cluster (pre-environment tier).
+# Run `terraform apply` with the import blocks in import.tf to adopt the live
 # cluster into state without recreating it.
 #
 # Module docs:
@@ -121,11 +121,11 @@ module "gke" {
   node_pools_labels = {
     all = {}
     ondemand-critical-pool = {
-      env  = "production"
+      env  = "pre-environment"
       pool = "ondemand-critical"
     }
     spot-workload-pool = {
-      env  = "production"
+      env  = "pre-environment"
       pool = "spot"
     }
   }

@@ -14,7 +14,7 @@ variable "region" {
 }
 
 variable "cluster_name" {
-  description = "Name of the existing GKE cluster."
+  description = "Name of the existing GKE cluster (pre-environment tier)."
   type        = string
   default     = "prod-cluster"
 }
