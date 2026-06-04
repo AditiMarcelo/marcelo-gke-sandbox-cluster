@@ -48,6 +48,11 @@ module "gke" {
   # No authorized network restrictions for sandbox; 0.0.0.0/0 is the default.
   master_authorized_networks = var.master_authorized_networks
 
+  # ── Zone pinning ──────────────────────────────────────────────────────────
+  # Restricts the cluster to exactly 2 zones so that 1 node/zone = 2 nodes total.
+  # For a regional cluster, var.zones overrides the default (all zones in the region).
+  zones = var.node_zones
+
   # ── Release channel ───────────────────────────────────────────────────────
   release_channel    = "REGULAR"
   kubernetes_version = "latest"
@@ -79,21 +84,25 @@ module "gke" {
 
   # ── Node pools ────────────────────────────────────────────────────────────
   node_pools = [
-    # Single on-demand pool — no spot nodes in sandbox to avoid interruptions
+    # Single on-demand pool with one T4 GPU per node.
+    # 2 nodes total: 1 per zone, min = max = 1, autoscaling disabled.
+    # GPU requires N1 machine family — n1-standard-4 (4 vCPU / 15 GB).
     {
-      name            = "ondemand-pool"
-      machine_type    = var.ondemand_machine_type
-      min_count       = var.ondemand_min_count
-      max_count       = var.ondemand_max_count
-      autoscaling     = true
-      location_policy = "BALANCED"
-      auto_repair     = true
-      auto_upgrade    = true
-      service_account = data.google_service_account.gke_nodes.email
-      disk_size_gb    = 50
-      disk_type       = "pd-balanced"
-      image_type      = "COS_CONTAINERD"
-      spot            = false
+      name               = "ondemand-pool"
+      machine_type       = var.ondemand_machine_type
+      min_count          = var.ondemand_min_count
+      max_count          = var.ondemand_max_count
+      autoscaling        = false   # fixed size — min == max == 1/zone
+      location_policy    = "BALANCED"
+      auto_repair        = true
+      auto_upgrade       = true
+      service_account    = data.google_service_account.gke_nodes.email
+      disk_size_gb       = 50
+      disk_type          = "pd-balanced"
+      image_type         = "COS_CONTAINERD"
+      spot               = false
+      accelerator_count  = var.gpu_count
+      accelerator_type   = var.gpu_type
 
       enable_integrity_monitoring = true
       enable_secure_boot          = false
