@@ -77,19 +77,26 @@ variable "node_service_account" {
 ###############################################################################
 
 variable "ondemand_machine_type" {
-  description = "Compute Engine machine type for the on-demand node pool."
+  description = "Compute Engine machine type for the spot node pool. e2-standard-2 (2 vCPU / 8 GB) is the entry-level CPU-only option."
   type        = string
   default     = "e2-standard-2"
 }
 
 variable "ondemand_min_count" {
-  description = "Minimum number of nodes per zone for the on-demand pool (autoscaling lower bound)."
+  description = "Minimum number of nodes per zone for the on-demand pool (autoscaling lower bound). Set equal to max_count to disable autoscaling."
   type        = number
   default     = 1
 }
 
 variable "ondemand_max_count" {
-  description = "Maximum number of nodes per zone for the on-demand pool (autoscaling upper bound)."
+  description = "Maximum number of nodes per zone for the on-demand pool (autoscaling upper bound). With node_zones = 2 zones, 1/zone = 2 nodes total."
   type        = number
-  default     = 2
+  default     = 1
 }
+
+variable "node_zones" {
+  description = "Explicit list of zones for the node pool. Limit to 2 zones to achieve exactly 2 nodes total (1 per zone) when min/max_count = 1."
+  type        = list(string)
+  default     = ["us-central1-a", "us-central1-b"]
+}
+

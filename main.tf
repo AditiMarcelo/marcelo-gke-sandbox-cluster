@@ -3,7 +3,7 @@
 #
 # This configuration creates a NEW sandbox cluster in the same VPC as
 # pre-environment (prod-cluster-vpc / prod-cluster-subnet). It is intentionally
-# leaner: one on-demand node pool, smaller autoscaling range, and
+# leaner: one CPU-only spot node pool (~67% cheaper than on-demand), smaller autoscaling range, and
 # deletion_protection = false so it can be torn down freely.
 #
 # No import blocks — this is a net-new cluster; `terraform apply` creates it.
@@ -48,6 +48,11 @@ module "gke" {
   # No authorized network restrictions for sandbox; 0.0.0.0/0 is the default.
   master_authorized_networks = var.master_authorized_networks
 
+  # ── Zone pinning ──────────────────────────────────────────────────────────
+  # Restricts the cluster to exactly 2 zones so that 1 node/zone = 2 nodes total.
+  # For a regional cluster, var.zones overrides the default (all zones in the region).
+  zones = var.node_zones
+
   # ── Release channel ───────────────────────────────────────────────────────
   release_channel    = "REGULAR"
   kubernetes_version = "latest"
@@ -79,13 +84,17 @@ module "gke" {
 
   # ── Node pools ────────────────────────────────────────────────────────────
   node_pools = [
-    # Single on-demand pool — no spot nodes in sandbox to avoid interruptions
+    # CPU-only spot pool — e2-standard-2 (2 vCPU / 8 GB).
+    # 2 nodes total: 1 per zone, min = max = 1, autoscaling disabled.
+    # spot = true: GCP may preempt with ~30s notice; ~67% cheaper than on-demand.
+    # Suitable for sandbox/batch workloads that tolerate interruption.
+    # GPU accelerators removed — project has no GPUS_ALL_REGIONS quota.
     {
-      name            = "ondemand-pool"
+      name            = "spot-pool"
       machine_type    = var.ondemand_machine_type
       min_count       = var.ondemand_min_count
       max_count       = var.ondemand_max_count
-      autoscaling     = true
+      autoscaling     = false   # fixed size — min == max == 1/zone
       location_policy = "BALANCED"
       auto_repair     = true
       auto_upgrade    = true
@@ -93,7 +102,7 @@ module "gke" {
       disk_size_gb    = 50
       disk_type       = "pd-balanced"
       image_type      = "COS_CONTAINERD"
-      spot            = false
+      spot            = true
 
       enable_integrity_monitoring = true
       enable_secure_boot          = false
@@ -108,9 +117,9 @@ module "gke" {
   # ── Labels ────────────────────────────────────────────────────────────────
   node_pools_labels = {
     all = {}
-    ondemand-pool = {
+    spot-pool = {
       env  = "sandbox"
-      pool = "ondemand"
+      pool = "spot"
     }
   }
 
