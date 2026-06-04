@@ -1,55 +1,28 @@
 ###############################################################################
-# Provider configuration
-###############################################################################
-
-terraform {
-  required_version = ">= 1.3"
-
-  required_providers {
-    google = {
-      source  = "hashicorp/google"
-      version = "~> 7.0"
-    }
-  }
-
-  backend "gcs" {
-    bucket = "cloud-practice-sandbox-tfstate"
-    prefix = "marcelo-sandbox"
-  }
-}
-
-provider "google" {
-  project = var.project_id
-  region  = var.region
-}
-
-###############################################################################
-# Data sources — reference existing networking infrastructure
-###############################################################################
-
-data "google_compute_network" "vpc" {
-  name    = var.network_name
-  project = var.project_id
-}
-
-data "google_compute_subnetwork" "subnet" {
-  name    = var.subnet_name
-  region  = var.region
-  project = var.project_id
-}
-
-data "google_service_account" "gke_nodes" {
-  account_id = var.node_service_account
-  project    = var.project_id
-}
-
-###############################################################################
-# GKE cluster — using the official Google kubernetes-engine module
-# https://registry.terraform.io/modules/terraform-google-modules/kubernetes-engine/google/latest
+# GKE sandbox-cluster — private cluster using the private-cluster submodule
+#
+# This configuration creates a NEW sandbox cluster in the same VPC as
+# pre-environment (prod-cluster-vpc / prod-cluster-subnet). It is intentionally
+# leaner: one on-demand node pool, smaller autoscaling range, and
+# deletion_protection = false so it can be torn down freely.
+#
+# No import blocks — this is a net-new cluster; `terraform apply` creates it.
+#
+# Prerequisites before first apply:
+#   1. Service account must exist:
+#      gcloud iam service-accounts create sandbox-cluster-node-sa \
+#        --project=cloud-practice-sandbox \
+#        --display-name="GKE Sandbox Node SA"
+#   2. Grant the SA the roles it needs (roles/logging.logWriter,
+#      roles/monitoring.metricWriter, roles/monitoring.viewer,
+#      roles/storage.objectViewer, roles/artifactregistry.reader).
+#
+# Module docs:
+# https://registry.terraform.io/modules/terraform-google-modules/kubernetes-engine/google/latest/submodules/private-cluster
 ###############################################################################
 
 module "gke" {
-  source  = "terraform-google-modules/kubernetes-engine/google"
+  source  = "terraform-google-modules/kubernetes-engine/google//modules/private-cluster"
   version = "44.2.0"
 
   # ── Identity ──────────────────────────────────────────────────────────────
@@ -61,66 +34,95 @@ module "gke" {
   network    = data.google_compute_network.vpc.name
   subnetwork = data.google_compute_subnetwork.subnet.name
 
-  # No pre-configured secondary ranges on the default subnet — let GKE
-  # auto-provision alias IP ranges for pods and services.
-  ip_range_pods     = ""
-  ip_range_services = ""
+  # Reuses the same named secondary ranges as pre-environment.
+  # Both clusters can share these ranges as they each get IPs from the same
+  # pools — GKE allocates non-overlapping blocks within the ranges.
+  ip_range_pods     = var.ip_range_pods
+  ip_range_services = var.ip_range_services
+
+  # ── Private cluster ───────────────────────────────────────────────────────
+  enable_private_nodes    = true
+  enable_private_endpoint = false                    # public endpoint — fine for sandbox
+  master_ipv4_cidr_block  = var.master_ipv4_cidr_block
+
+  # No authorized network restrictions for sandbox; 0.0.0.0/0 is the default.
+  master_authorized_networks = var.master_authorized_networks
 
   # ── Release channel ───────────────────────────────────────────────────────
-  # REGULAR channel tracks the latest stable Kubernetes release.
   release_channel    = "REGULAR"
   kubernetes_version = "latest"
 
-  # ── Lifecycle ─────────────────────────────────────────────────────────────
-  # Remove the default node pool immediately after cluster creation so that
-  # the separately managed node pool below owns the full lifecycle.
-  remove_default_node_pool = true
+  # ── Security ──────────────────────────────────────────────────────────────
+  enable_shielded_nodes = true
+
+  # Workload Identity
+  identity_namespace = "enabled"
+  node_metadata      = "GKE_METADATA"
+
+  # ── Addons ────────────────────────────────────────────────────────────────
+  dns_cache                  = true
+  gce_pd_csi_driver          = true
+  horizontal_pod_autoscaling = true
+  http_load_balancing        = true
+
+  # ── Observability ─────────────────────────────────────────────────────────
+  logging_service    = "logging.googleapis.com/kubernetes"
+  monitoring_service = "monitoring.googleapis.com/kubernetes"
 
   # ── Service account ───────────────────────────────────────────────────────
-  # Use the existing least-privilege node SA; do not let the module create a new one.
   create_service_account = false
   service_account        = data.google_service_account.gke_nodes.email
 
-  # ── Sandbox defaults ──────────────────────────────────────────────────────
-  deletion_protection = false # Allow terraform destroy in sandbox environments
+  # ── Lifecycle ─────────────────────────────────────────────────────────────
+  remove_default_node_pool = true
+  deletion_protection      = false # sandbox — allow terraform destroy
 
   # ── Node pools ────────────────────────────────────────────────────────────
   node_pools = [
+    # Single on-demand pool — no spot nodes in sandbox to avoid interruptions
     {
-      name               = "sandbox-pool"
-      machine_type       = var.machine_type
-      node_count         = var.node_count
-      min_count          = var.node_count # Fixed size — autoscaling disabled
-      max_count          = var.node_count
-      autoscaling        = false
-      auto_repair        = true
-      auto_upgrade       = true
-      service_account    = data.google_service_account.gke_nodes.email
-      disk_size_gb       = 50
-      disk_type          = "pd-standard"
-      image_type         = "COS_CONTAINERD"
-      enable_secure_boot = true
-    }
+      name            = "ondemand-pool"
+      machine_type    = var.ondemand_machine_type
+      min_count       = var.ondemand_min_count
+      max_count       = var.ondemand_max_count
+      autoscaling     = true
+      location_policy = "BALANCED"
+      auto_repair     = true
+      auto_upgrade    = true
+      service_account = data.google_service_account.gke_nodes.email
+      disk_size_gb    = 50
+      disk_type       = "pd-balanced"
+      image_type      = "COS_CONTAINERD"
+      spot            = false
+
+      enable_integrity_monitoring = true
+      enable_secure_boot          = false
+    },
   ]
 
+  # ── OAuth scopes ──────────────────────────────────────────────────────────
   node_pools_oauth_scopes = {
-    all = [
-      "https://www.googleapis.com/auth/logging.write",
-      "https://www.googleapis.com/auth/monitoring",
-      "https://www.googleapis.com/auth/devstorage.read_only",
-    ]
+    all = ["https://www.googleapis.com/auth/cloud-platform"]
   }
 
+  # ── Labels ────────────────────────────────────────────────────────────────
   node_pools_labels = {
     all = {}
-    sandbox-pool = {
-      env = "sandbox"
+    ondemand-pool = {
+      env  = "sandbox"
+      pool = "ondemand"
     }
   }
 
+  # ── Metadata ──────────────────────────────────────────────────────────────
   node_pools_metadata = {
     all = {
       disable-legacy-endpoints = "true"
     }
+  }
+
+  # ── Taints ────────────────────────────────────────────────────────────────
+  node_pools_taints = {
+    all = []
   }
 }
