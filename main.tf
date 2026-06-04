@@ -3,7 +3,7 @@
 #
 # This configuration creates a NEW sandbox cluster in the same VPC as
 # pre-environment (prod-cluster-vpc / prod-cluster-subnet). It is intentionally
-# leaner: one on-demand node pool, smaller autoscaling range, and
+# leaner: one spot node pool (GPU, ~67% cheaper than on-demand), smaller autoscaling range, and
 # deletion_protection = false so it can be torn down freely.
 #
 # No import blocks — this is a net-new cluster; `terraform apply` creates it.
@@ -84,11 +84,13 @@ module "gke" {
 
   # ── Node pools ────────────────────────────────────────────────────────────
   node_pools = [
-    # Single on-demand pool with one T4 GPU per node.
+    # Spot pool with one T4 GPU per node.
     # 2 nodes total: 1 per zone, min = max = 1, autoscaling disabled.
     # GPU requires N1 machine family — n1-standard-4 (4 vCPU / 15 GB).
+    # spot = true: GCP may preempt with ~30s notice; ~67% cheaper than on-demand.
+    # Suitable for sandbox/batch workloads that tolerate interruption.
     {
-      name               = "ondemand-pool"
+      name               = "spot-pool"
       machine_type       = var.ondemand_machine_type
       min_count          = var.ondemand_min_count
       max_count          = var.ondemand_max_count
@@ -100,7 +102,7 @@ module "gke" {
       disk_size_gb       = 50
       disk_type          = "pd-balanced"
       image_type         = "COS_CONTAINERD"
-      spot               = false
+      spot               = true
       accelerator_count  = var.gpu_count
       accelerator_type   = var.gpu_type
 
@@ -117,9 +119,9 @@ module "gke" {
   # ── Labels ────────────────────────────────────────────────────────────────
   node_pools_labels = {
     all = {}
-    ondemand-pool = {
+    spot-pool = {
       env  = "sandbox"
-      pool = "ondemand"
+      pool = "spot"
     }
   }
 
