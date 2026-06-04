@@ -24,7 +24,13 @@ output "region" {
 output "cluster_endpoint" {
   description = "Public endpoint of the GKE cluster API server."
   value       = module.gke.endpoint
-  sensitive   = true # Treat as sensitive — access is controlled by IAM + network policy
+  sensitive   = true
+}
+
+output "cluster_private_endpoint" {
+  description = "Private (VPC-internal) endpoint of the GKE cluster API server."
+  value       = module.gke.master_ipv4_cidr_block
+  sensitive   = true
 }
 
 output "cluster_ca_certificate" {
@@ -36,4 +42,13 @@ output "cluster_ca_certificate" {
 output "kubeconfig_command" {
   description = "Run this command to configure kubectl access to the cluster."
   value       = "gcloud container clusters get-credentials ${module.gke.name} --region ${module.gke.region} --project ${var.project_id}"
+}
+
+###############################################################################
+# Node pools
+###############################################################################
+
+output "node_pools" {
+  description = "Names of the managed node pools."
+  value       = [for np in module.gke.node_pools_names : np]
 }
